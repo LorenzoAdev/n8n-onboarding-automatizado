@@ -1,0 +1,901 @@
+{
+  "name": "Onboarding automatizado de clientes (CRM + mensageria)",
+  "nodes": [
+    {
+      "id": "wh",
+      "name": "Webhook do CRM",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "SEU-WEBHOOK-ID",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-onboarding",
+        "options": {}
+      }
+    },
+    {
+      "id": "cfg",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "crmBaseUrl",
+              "value": "https://SEU-CRM.exemplo.com/api",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "msgApiBaseUrl",
+              "value": "https://SUA-API-MENSAGERIA.exemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "a3",
+              "name": "etapaGatilho",
+              "value": "onboarding",
+              "type": "string"
+            },
+            {
+              "id": "a4",
+              "name": "maxTentativas",
+              "value": 6,
+              "type": "number"
+            },
+            {
+              "id": "a5",
+              "name": "intervaloMin",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "a6",
+              "name": "negocioId",
+              "value": "={{ $json.body.negocioId }}",
+              "type": "string"
+            },
+            {
+              "id": "a7",
+              "name": "etapaAtual",
+              "value": "={{ $json.body.etapa }}",
+              "type": "string"
+            },
+            {
+              "id": "a8",
+              "name": "tentativa",
+              "value": 0,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "if-etapa",
+      "name": "E a etapa de onboarding?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "if-etapa-c",
+              "leftValue": "={{ $json.etapaAtual }}",
+              "rightValue": "={{ $json.etapaGatilho }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "noop-ign",
+      "name": "Ignorado (gatilho nao corresponde)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        660,
+        460
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "get-neg",
+      "name": "Buscar negocio no CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.crmBaseUrl }}/negocios/{{ $('Config').first().json.negocioId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "if-grupo",
+      "name": "Ja tem grupo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "if-grupo-c",
+              "leftValue": "={{ $json.grupoId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "noop-existe",
+      "name": "Grupo ja existe - encerra",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "code-grupo",
+      "name": "Montar dados do grupo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Monta nome do grupo e lista de participantes a partir do registro do CRM\nconst n = $json;\nconst participantes = (n.contatos || []).map(c => c.telefone).filter(Boolean);\nreturn [{ json: {\n  nomeGrupo: `${n.nomeCliente} | Onboarding`,\n  participantes,\n  responsavel: n.responsavelTelefone,\n  negocioId: n.id\n} }];"
+      }
+    },
+    {
+      "id": "post-grupo",
+      "name": "Criar grupo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.msgApiBaseUrl }}/grupos",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ subject: $json.nomeGrupo, participants: $json.participantes }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "patch-id",
+      "name": "Gravar ID do grupo no CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('Config').first().json.crmBaseUrl }}/negocios/{{ $('Montar dados do grupo').first().json.negocioId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ grupoId: $json.id }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "get-link",
+      "name": "Obter link de convite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.msgApiBaseUrl }}/grupos/{{ $('Criar grupo').first().json.id }}/convite",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "patch-link",
+      "name": "Gravar link no CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        300
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('Config').first().json.crmBaseUrl }}/negocios/{{ $('Montar dados do grupo').first().json.negocioId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ grupoLink: $json.inviteUrl }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "post-convite",
+      "name": "Enviar convite no privado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.msgApiBaseUrl }}/mensagens",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ para: $('Montar dados do grupo').first().json.participantes, texto: 'Ola! Criamos um grupo para acompanhar seu onboarding: ' + $('Obter link de convite').first().json.inviteUrl }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "wait-entrada",
+      "name": "Aguardar entrada",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2420,
+        300
+      ],
+      "parameters": {
+        "amount": "={{ $('Config').first().json.intervaloMin }}",
+        "unit": "minutes"
+      },
+      "webhookId": "SEU-WEBHOOK-ID"
+    },
+    {
+      "id": "get-part",
+      "name": "Consultar participantes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.msgApiBaseUrl }}/grupos/{{ $('Criar grupo').first().json.id }}/participantes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "code-check",
+      "name": "Checar quem entrou",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Compara quem foi convidado com quem de fato entrou no grupo\nconst esperados = $('Montar dados do grupo').first().json.participantes;\nconst dentro = ($json.participantes || []).map(p => p.telefone);\nconst faltando = esperados.filter(t => !dentro.includes(t));\nconst tentativa = ($('Config').first().json.tentativa || 0) + 1;\nreturn [{ json: {\n  todosEntraram: faltando.length === 0 ? 'sim' : 'nao',\n  faltando, tentativa,\n  excedeu: tentativa >= $('Config').first().json.maxTentativas ? 'sim' : 'nao'\n} }];"
+      }
+    },
+    {
+      "id": "if-todos",
+      "name": "Todos entraram?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3080,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "if-todos-c",
+              "leftValue": "={{ $json.todosEntraram }}",
+              "rightValue": "sim",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "if-excedeu",
+      "name": "Excedeu tentativas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3080,
+        520
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "if-excedeu-c",
+              "leftValue": "={{ $json.excedeu }}",
+              "rightValue": "sim",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "post-aviso",
+      "name": "Avisar responsavel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3300,
+        620
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.msgApiBaseUrl }}/mensagens",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ para: [$('Montar dados do grupo').first().json.responsavel], texto: 'Onboarding travado: os contatos abaixo nao entraram no grupo apos ' + $json.tentativa + ' tentativas. ' + $json.faltando.join(', ') }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "code-cad",
+      "name": "Cadencia de boas-vindas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        190
+      ],
+      "parameters": {
+        "jsCode": "// Sequencia de mensagens enviadas apos todos entrarem no grupo\nconst mensagens = [\n  'Boas-vindas! Este grupo e o canal oficial do seu onboarding.',\n  'Passo 1: envie os documentos solicitados por aqui.',\n  'Passo 2: agende a reuniao de configuracao inicial.',\n  'Qualquer duvida, e so chamar neste grupo.'\n];\nreturn mensagens.map((texto, i) => ({ json: { ordem: i + 1, texto } }));"
+      }
+    },
+    {
+      "id": "loop",
+      "name": "Loop mensagens",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        3520,
+        190
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "noop-fim",
+      "name": "Fim",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3740,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "post-msg",
+      "name": "Enviar mensagem no grupo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3740,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.msgApiBaseUrl }}/mensagens",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ para: [$('Criar grupo').first().json.id], texto: $json.texto }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SUA_CREDENCIAL",
+          "name": "API de mensageria"
+        }
+      }
+    },
+    {
+      "id": "wait-int",
+      "name": "Aguardar intervalo",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        3960,
+        300
+      ],
+      "parameters": {
+        "amount": "=2",
+        "unit": "minutes"
+      },
+      "webhookId": "SEU-WEBHOOK-ID"
+    }
+  ],
+  "connections": {
+    "Webhook do CRM": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "E a etapa de onboarding?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E a etapa de onboarding?": {
+      "main": [
+        [
+          {
+            "node": "Buscar negocio no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignorado (gatilho nao corresponde)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar negocio no CRM": {
+      "main": [
+        [
+          {
+            "node": "Ja tem grupo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ja tem grupo?": {
+      "main": [
+        [
+          {
+            "node": "Grupo ja existe - encerra",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar dados do grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar dados do grupo": {
+      "main": [
+        [
+          {
+            "node": "Criar grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar grupo": {
+      "main": [
+        [
+          {
+            "node": "Gravar ID do grupo no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar ID do grupo no CRM": {
+      "main": [
+        [
+          {
+            "node": "Obter link de convite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Obter link de convite": {
+      "main": [
+        [
+          {
+            "node": "Gravar link no CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar link no CRM": {
+      "main": [
+        [
+          {
+            "node": "Enviar convite no privado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar convite no privado": {
+      "main": [
+        [
+          {
+            "node": "Aguardar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aguardar entrada": {
+      "main": [
+        [
+          {
+            "node": "Consultar participantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar participantes": {
+      "main": [
+        [
+          {
+            "node": "Checar quem entrou",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Checar quem entrou": {
+      "main": [
+        [
+          {
+            "node": "Todos entraram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todos entraram?": {
+      "main": [
+        [
+          {
+            "node": "Cadencia de boas-vindas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Excedeu tentativas?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Excedeu tentativas?": {
+      "main": [
+        [
+          {
+            "node": "Avisar responsavel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aguardar entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cadencia de boas-vindas": {
+      "main": [
+        [
+          {
+            "node": "Loop mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop mensagens": {
+      "main": [
+        [
+          {
+            "node": "Fim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar mensagem no grupo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar mensagem no grupo": {
+      "main": [
+        [
+          {
+            "node": "Aguardar intervalo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aguardar intervalo": {
+      "main": [
+        [
+          {
+            "node": "Loop mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
